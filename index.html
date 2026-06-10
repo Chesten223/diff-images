@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Diff Comparator</title>
+<meta name="description" content="Compare two images with pixel-level diff highlighting, slider overlay, adjustable threshold, and diff export.">
+<meta property="og:title" content="Image Diff Comparator">
+<meta property="og:description" content="Compare two images with pixel-level diff highlighting, slider overlay, adjustable threshold, and diff export.">
+<meta property="og:type" content="website">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0a0a0a;--card:#111827;--accent:#22c55e;--text:#e5e7eb;--border:#1f2937;--muted:#9ca3af;--danger:#ef4444}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding:24px;line-height:1.5}
+h1{font-size:1.5rem;font-weight:700;margin-bottom:20px;text-align:center}
+.container{max-width:1200px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:20px}
+.upload-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+.upload-box{border:2px dashed var(--border);border-radius:8px;padding:32px 16px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s;position:relative;overflow:hidden}
+.upload-box:hover,.upload-box.dragover{border-color:var(--accent);background:rgba(34,197,94,.05)}
+.upload-box input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.upload-box .label{color:var(--muted);font-size:.9rem}
+.upload-box .filename{color:var(--accent);font-size:.85rem;margin-top:8px;word-break:break-all}
+.upload-box canvas{max-width:100%;max-height:200px;margin-top:12px;border-radius:4px;display:none}
+.controls{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:20px}
+.control-group{display:flex;flex-direction:column;gap:4px}
+.control-group label{font-size:.8rem;color:var(--muted)}
+.control-group input[type=range]{width:180px;accent-color:var(--accent)}
+.control-group .val{font-size:.8rem;color:var(--accent);font-variant-numeric:tabular-nums}
+.btn{background:var(--accent);color:#000;border:none;border-radius:8px;padding:10px 20px;font-weight:600;font-size:.9rem;cursor:pointer;transition:opacity .2s}
+.btn:hover{opacity:.85}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-outline{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.btn-outline:hover{background:rgba(34,197,94,.1)}
+.btn-danger{background:var(--danger);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px}
+.stat{text-align:center;padding:12px;border-radius:8px;background:rgba(34,197,94,.06);border:1px solid var(--border)}
+.stat .num{font-size:1.4rem;font-weight:700;color:var(--accent)}
+.stat .lbl{font-size:.75rem;color:var(--muted);margin-top:2px}
+.view-tabs{display:flex;gap:8px;margin-bottom:16px}
+.view-tab{padding:8px 16px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-size:.85rem;transition:all .2s}
+.view-tab.active{background:var(--accent);color:#000;border-color:var(--accent);font-weight:600}
+.comparison-wrap{position:relative;width:100%;overflow:hidden;border-radius:8px;background:#000;cursor:ew-resize;user-select:none;display:none}
+.comparison-wrap canvas{display:block;width:100%;height:auto}
+.diff-overlay-wrap{position:relative;width:100%;border-radius:8px;background:#000;display:none}
+.diff-overlay-wrap canvas{display:block;width:100%;height:auto}
+.slider-line{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);pointer-events:none;z-index:2}
+.slider-handle{position:absolute;top:50%;transform:translate(-50%,-50%);width:32px;height:32px;background:var(--accent);border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:3;pointer-events:none;box-shadow:0 0 8px rgba(34,197,94,.4)}
+.slider-handle svg{width:16px;height:16px}
+.no-images{text-align:center;color:var(--muted);padding:40px 20px;font-size:.9rem}
+@media(max-width:640px){.upload-row{grid-template-columns:1fr}.controls{flex-direction:column;align-items:stretch}.control-group input[type=range]{width:100%}}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Image Diff Comparator</h1>
+
+<div class="card">
+<div class="upload-row">
+<div class="upload-box" id="boxA">
+<input type="file" accept="image/*" id="inputA">
+<div class="label">Drop or click — Image A</div>
+<div class="filename" id="nameA"></div>
+<canvas id="thumbA"></canvas>
+</div>
+<div class="upload-box" id="boxB">
+<input type="file" accept="image/*" id="inputB">
+<div class="label">Drop or click — Image B</div>
+<div class="filename" id="nameB"></div>
+<canvas id="thumbB"></canvas>
+</div>
+</div>
+
+<div class="controls">
+<div class="control-group">
+<label>Diff Threshold: <span class="val" id="threshVal">10</span></label>
+<input type="range" min="0" max="100" value="10" id="threshSlider">
+</div>
+<div class="control-group">
+<label>Overlay Opacity: <span class="val" id="opacityVal">60%</span></label>
+<input type="range" min="0" max="100" value="60" id="opacitySlider">
+</div>
+<button class="btn" id="compareBtn" disabled>Compare</button>
+<button class="btn btn-outline" id="exportBtn" disabled>Export Diff</button>
+</div>
+
+<div class="stats" id="statsBar" style="display:none">
+<div class="stat"><div class="num" id="statPct">0%</div><div class="lbl">Diff Percentage</div></div>
+<div class="stat"><div class="num" id="statPixels">0</div><div class="lbl">Changed Pixels</div></div>
+<div class="stat"><div class="num" id="statTotal">0</div><div class="lbl">Total Pixels</div></div>
+<div class="stat"><div class="num" id="statDims">-</div><div class="lbl">Dimensions</div></div>
+</div>
+
+<div class="view-tabs" id="viewTabs" style="display:none">
+<button class="view-tab active" data-view="slider">Slider</button>
+<button class="view-tab" data-view="overlay">Overlay Diff</button>
+<button class="view-tab" data-view="sidebyside">Side by Side</button>
+</div>
+
+<div class="no-images" id="noImages">Upload two images to compare</div>
+
+<div class="comparison-wrap" id="sliderView">
+<canvas id="sliderCanvas"></canvas>
+<div class="slider-line" id="sliderLine"></div>
+<div class="slider-handle" id="sliderHandle"><svg viewBox="0 0 16 16" fill="#000"><path d="M5 2L1 8l4 6M11 2l4 6-4 6"/></svg></div>
+</div>
+
+<div class="diff-overlay-wrap" id="overlayView">
+<canvas id="overlayCanvas"></canvas>
+</div>
+
+<div class="diff-overlay-wrap" id="sideBySideView">
+<canvas id="sideCanvas"></canvas>
+</div>
+</div>
+</div>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const inputA=$('#inputA'),inputB=$('#inputB');
+const boxA=$('#boxA'),boxB=$('#boxB');
+const nameA=$('#nameA'),nameB=$('#nameB');
+const thumbA=$('#thumbA'),thumbB=$('#thumbB');
+const threshSlider=$('#threshSlider'),threshVal=$('#threshVal');
+const opacitySlider=$('#opacitySlider'),opacityVal=$('#opacityVal');
+const compareBtn=$('#compareBtn'),exportBtn=$('#exportBtn');
+const statsBar=$('#statsBar'),noImages=$('#noImages'),viewTabs=$('#viewTabs');
+const sliderView=$('#sliderView'),overlayView=$('#overlayView'),sideBySideView=$('#sideBySideView');
+const sliderCanvas=$('#sliderCanvas'),overlayCanvas=$('#overlayCanvas'),sideCanvas=$('#sideCanvas');
+const sliderLine=$('#sliderLine'),sliderHandle=$('#sliderHandle');
+const statPct=$('#statPct'),statPixels=$('#statPixels'),statTotal=$('#statTotal'),statDims=$('#statDims');
+
+let imgA=null,imgB=null;
+let canvasA=null,canvasB=null;
+let diffData=null;
+let currentView='slider';
+let sliderPos=0.5;
+let isDragging=false;
+
+function drawThumb(canvas,img){
+  const maxW=300,maxH=200;
+  const scale=Math.min(maxW/img.width,maxH/img.height,1);
+  canvas.width=img.width*scale;
+  canvas.height=img.height*scale;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  canvas.style.display='block';
+}
+
+function loadImage(file,cb){
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.onload=()=>{cb(img);URL.revokeObjectURL(url)};
+  img.src=url;
+}
+
+function handleFile(input,box,nameEl,thumb,which){
+  input.onchange=()=>{
+    const f=input.files[0];if(!f)return;
+    nameEl.textContent=f.name;
+    loadImage(f,img=>{
+      if(which==='A')imgA=img;else imgB=img;
+      drawThumb(thumb,img);
+      checkReady();
+    });
+  };
+  ['dragenter','dragover'].forEach(e=>box.addEventListener(e,ev=>{ev.preventDefault();box.classList.add('dragover')}));
+  ['dragleave','drop'].forEach(e=>box.addEventListener(e,ev=>{ev.preventDefault();box.classList.remove('dragover')}));
+  box.addEventListener('drop',ev=>{
+    const f=ev.dataTransfer.files[0];if(!f||!f.type.startsWith('image/'))return;
+    const dt=new DataTransfer();dt.items.add(f);input.files=dt.files;
+    input.dispatchEvent(new Event('change'));
+  });
+}
+
+handleFile(inputA,boxA,nameA,thumbA,'A');
+handleFile(inputB,boxB,nameB,thumbB,'B');
+
+function checkReady(){
+  compareBtn.disabled=!(imgA&&imgB);
+  if(imgA&&imgB){noImages.style.display='none'}
+}
+
+threshSlider.oninput=()=>{threshVal.textContent=threshSlider.value};
+opacitySlider.oninput=()=>{opacityVal.textContent=opacitySlider.value+'%'};
+
+compareBtn.onclick=runCompare;
+
+function runCompare(){
+  if(!imgA||!imgB)return;
+  const w=Math.max(imgA.width,imgB.width);
+  const h=Math.max(imgA.height,imgB.height);
+
+  canvasA=document.createElement('canvas');canvasA.width=w;canvasA.height=h;
+  const ctxA=canvasA.getContext('2d');ctxA.drawImage(imgA,0,0);
+
+  canvasB=document.createElement('canvas');canvasB.width=w;canvasB.height=h;
+  const ctxB=canvasB.getContext('2d');ctxB.drawImage(imgB,0,0);
+
+  computeDiff(w,h);
+  renderCurrentView();
+  statsBar.style.display='grid';
+  viewTabs.style.display='flex';
+  exportBtn.disabled=false;
+}
+
+function computeDiff(w,h){
+  const dataA=canvasA.getContext('2d').getImageData(0,0,w,h).data;
+  const dataB=canvasB.getContext('2d').getImageData(0,0,w,h).data;
+  const threshold=+threshSlider.value;
+  const opacity=+opacitySlider.value/100;
+  const total=w*h;
+  let changed=0;
+
+  diffData=new ImageData(w,h);
+  const d=diffData.data;
+
+  for(let i=0;i<dataA.length;i+=4){
+    const dr=Math.abs(dataA[i]-dataB[i]);
+    const dg=Math.abs(dataA[i+1]-dataB[i+1]);
+    const db=Math.abs(dataA[i+2]-dataB[i+2]);
+    const da=Math.abs(dataA[i+3]-dataB[i+3]);
+    const diff=Math.max(dr,dg,db,da);
+
+    if(diff>threshold){
+      changed++;
+      const intensity=Math.min(diff/255,1);
+      d[i]  =239;            // red
+      d[i+1]=Math.round(68*(1-intensity));
+      d[i+2]=Math.round(68*(1-intensity));
+      d[i+3]=Math.round(255*opacity*intensity);
+    }else{
+      // show averaged image B
+      d[i]  =dataB[i];
+      d[i+1]=dataB[i+1];
+      d[i+2]=dataB[i+2];
+      d[i+3]=255;
+    }
+  }
+
+  const pct=((changed/total)*100).toFixed(2);
+  statPct.textContent=pct+'%';
+  statPixels.textContent=changed.toLocaleString();
+  statTotal.textContent=total.toLocaleString();
+  statDims.textContent=w+'×'+h;
+}
+
+function renderCurrentView(){
+  if(!canvasA||!canvasB||!diffData)return;
+  const w=canvasA.width,h=canvasA.height;
+
+  if(currentView==='slider'){
+    renderSlider(w,h);
+    sliderView.style.display='block';
+    overlayView.style.display='none';
+    sideBySideView.style.display='none';
+  }else if(currentView==='overlay'){
+    renderOverlay(w,h);
+    sliderView.style.display='none';
+    overlayView.style.display='block';
+    sideBySideView.style.display='none';
+  }else{
+    renderSideBySide(w,h);
+    sliderView.style.display='none';
+    overlayView.style.display='none';
+    sideBySideView.style.display='block';
+  }
+}
+
+function renderSlider(w,h){
+  sliderCanvas.width=w;sliderCanvas.height=h;
+  const ctx=sliderCanvas.getContext('2d');
+  ctx.drawImage(canvasA,0,0);
+  const splitX=Math.round(w*sliderPos);
+  ctx.save();
+  ctx.beginPath();ctx.rect(splitX,0,w-splitX,h);ctx.clip();
+  ctx.drawImage(canvasB,0,0);
+  // draw diff overlay on the B side
+  const tmpC=document.createElement('canvas');tmpC.width=w;tmpC.height=h;
+  tmpC.getContext('2d').putImageData(diffData,0,0);
+  ctx.drawImage(tmpC,0,0);
+  ctx.restore();
+
+  sliderLine.style.left=(sliderPos*100)+'%';
+  sliderHandle.style.left=(sliderPos*100)+'%';
+}
+
+function renderOverlay(w,h){
+  overlayCanvas.width=w;overlayCanvas.height=h;
+  const ctx=overlayCanvas.getContext('2d');
+  ctx.drawImage(canvasB,0,0);
+  const tmpC=document.createElement('canvas');tmpC.width=w;tmpC.height=h;
+  tmpC.getContext('2d').putImageData(diffData,0,0);
+  ctx.drawImage(tmpC,0,0);
+}
+
+function renderSideBySide(w,h){
+  sideCanvas.width=w*2+4;sideCanvas.height=h;
+  const ctx=sideCanvas.getContext('2d');
+  ctx.fillStyle='#000';ctx.fillRect(0,0,sideCanvas.width,sideCanvas.height);
+  ctx.drawImage(canvasA,0,0);
+  ctx.drawImage(canvasB,w+4,0);
+  const tmpC=document.createElement('canvas');tmpC.width=w;tmpC.height=h;
+  tmpC.getContext('2d').putImageData(diffData,0,0);
+  ctx.globalAlpha=0.5;
+  ctx.drawImage(tmpC,w+4,0);
+  ctx.globalAlpha=1;
+}
+
+// Slider drag
+sliderView.addEventListener('mousedown',e=>{isDragging=true;updateSlider(e)});
+sliderView.addEventListener('touchstart',e=>{isDragging=true;updateSlider(e)},{passive:true});
+window.addEventListener('mousemove',e=>{if(isDragging)updateSlider(e)});
+window.addEventListener('touchmove',e=>{if(isDragging)updateSlider(e)},{passive:true});
+window.addEventListener('mouseup',()=>{isDragging=false});
+window.addEventListener('touchend',()=>{isDragging=false});
+
+function updateSlider(e){
+  const rect=sliderView.getBoundingClientRect();
+  const x=(e.touches?e.touches[0].clientX:e.clientX)-rect.left;
+  sliderPos=Math.max(0,Math.min(1,x/rect.width));
+  if(canvasA)renderCurrentView();
+}
+
+// View tabs
+viewTabs.addEventListener('click',e=>{
+  if(!e.target.classList.contains('view-tab'))return;
+  document.querySelectorAll('.view-tab').forEach(t=>t.classList.remove('active'));
+  e.target.classList.add('active');
+  currentView=e.target.dataset.view;
+  renderCurrentView();
+});
+
+// Re-compute on threshold / opacity change
+let debounce=null;
+function onChange(){
+  clearTimeout(debounce);
+  debounce=setTimeout(()=>{
+    if(!canvasA||!canvasB)return;
+    computeDiff(canvasA.width,canvasA.height);
+    renderCurrentView();
+  },150);
+}
+threshSlider.addEventListener('input',onChange);
+opacitySlider.addEventListener('input',onChange);
+
+// Export
+exportBtn.onclick=()=>{
+  if(!diffData)return;
+  const w=diffData.width,h=diffData.height;
+  // Build full export: image A left, image B right, diff overlay on B
+  const expA=document.createElement('canvas');expA.width=w;expA.height=h;
+  expA.getContext('2d').drawImage(canvasA,0,0);
+  const expB=document.createElement('canvas');expB.width=w;expB.height=h;
+  const ctxB=expB.getContext('2d');
+  ctxB.drawImage(canvasB,0,0);
+  const tmpC=document.createElement('canvas');tmpC.width=w;tmpC.height=h;
+  tmpC.getContext('2d').putImageData(diffData,0,0);
+  ctxB.drawImage(tmpC,0,0);
+
+  const out=document.createElement('canvas');out.width=w*3+8;out.height=h+60;
+  const ctx=out.getContext('2d');
+  ctx.fillStyle='#0a0a0a';ctx.fillRect(0,0,out.width,out.height);
+  ctx.font='14px sans-serif';ctx.fillStyle='#e5e7eb';
+  ctx.fillText('Image A',10,h+30);
+  ctx.fillText('Image B',w+14,h+30);
+  ctx.fillText('Diff',w*2+18,h+30);
+  ctx.drawImage(expA,0,0);
+  ctx.drawImage(expB,w+4,0);
+  const expDiff=document.createElement('canvas');expDiff.width=w;expDiff.height=h;
+  const ctxD=expDiff.getContext('2d');
+  ctxD.fillStyle='#000';ctxD.fillRect(0,0,w,h);
+  const dd=diffData.data;
+  const od=ctxD.createImageData(w,h);
+  const op=od.data;
+  for(let i=0;i<dd.length;i+=4){
+    if(dd[i]===239&&dd[i+3]>0){
+      op[i]=239;op[i+1]=68;op[i+2]=68;op[i+3]=255;
+    }else{
+      op[i]=20;op[i+1]=20;op[i+2]=20;op[i+3]=255;
+    }
+  }
+  ctxD.putImageData(od,0,0);
+  ctx.drawImage(expDiff,w*2+8,0);
+
+  const link=document.createElement('a');
+  link.download='diff-comparison.png';
+  link.href=out.toDataURL('image/png');
+  link.click();
+};
+
+// Keyboard shortcut: Enter to compare
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!compareBtn.disabled)compareBtn.click();
+});
+})();
+</script>
+</body>
+</html>
